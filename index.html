@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>井仔腳鹽田 - 鹽田排位挑戰</title>
+  <!-- 載入 Tailwind CSS 框架 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 React 核心庫 -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <!-- 載入 Babel (用來在瀏覽器編譯 React 語法) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <style>
+    /* 自訂進場動畫 */
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes zoomIn { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @keyframes slideInUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    
+    .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
+    .animate-zoom-in { animation: zoomIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+    .animate-slide-up { animation: slideInUp 0.4s ease-out forwards; }
+    
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, '微軟正黑體', sans-serif; }
+    
+    /* 夕陽漸層背景 */
+    .bg-sunset {
+      background: linear-gradient(135deg, #fef3c7 0%, #fed7aa 50%, #fbcfe8 100%);
+    }
+  </style>
+</head>
+<body class="bg-sunset min-h-screen">
+  <!-- React 應用程式的掛載點 -->
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // --- 圖示元件 ---
+    const Icon = ({ name, size = 24, className = "" }) => {
+      const icons = {
+        Play: '<polygon points="5 3 19 12 5 21 5 3"></polygon>',
+        Users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
+        Crown: '<polygon points="2 4 5 16 12 11 19 16 22 4 2 4"></polygon><polyline points="2 20 22 20"></polyline>',
+        Volume2: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>',
+        VolumeX: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line>',
+        Star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>',
+        ArrowRight: '<line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline>',
+        RotateCcw: '<polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>',
+        CheckCircle2: '<circle cx="12" cy="12" r="10"></circle><polyline points="9 12 11 14 15 10"></polyline>',
+        XCircle: '<circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>'
+      };
+      return (
+        <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} dangerouslySetInnerHTML={{ __html: icons[name] }} />
+      );
+    };
+
+    // --- 音效系統 ---
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+      }
+      init() {
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      playTone(freq, type, duration, vol = 0.1) {
+        if (!this.enabled || !this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+      }
+      playClick() { this.init(); this.playTone(600, 'sine', 0.1, 0.05); }
+      playCorrect() { 
+        this.init(); 
+        this.playTone(523.25, 'sine', 0.1, 0.1); 
+        setTimeout(() => this.playTone(659.25, 'sine', 0.1, 0.1), 100); 
+        setTimeout(() => this.playTone(783.99, 'sine', 0.2, 0.1), 200); 
+      }
+      playWrong() {
+        this.init();
+        this.playTone(150, 'sawtooth', 0.3, 0.1);
+        setTimeout(() => this.playTone(100, 'sawtooth', 0.3, 0.1), 150);
+      }
+      playVictory() {
+        this.init();
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((freq, i) => {
+          setTimeout(() => this.playTone(freq, 'square', 0.2, 0.1), i * 150);
+        });
+        setTimeout(() => this.playTone(1046.50, 'square', 0.6, 0.1), notes.length * 150);
+      }
+    }
+    const sfx = new SoundFX();
+
+    // --- 第七課 題目資料 ---
+    const lessonQuestions = [
+      { q: "第七課的課名是什麼？", options: ["看見鹽田", "井仔腳鹽田", "美麗的調色盤", "鹽山遊記"], answer: "井仔腳鹽田" },
+      { q: "詩中第一段，作者把大片方形的鹽田比喻成什麼？", options: ["白色的棋盤", "巨大的積木", "數不清的調色盤", "閃亮的鏡子"], answer: "數不清的調色盤" },
+      { q: "調色盤裡倒滿了天空什麼顏色的風景？", options: ["神祕的紫", "溫暖的橘", "迷人的藍", "耀眼的金"], answer: "迷人的藍" },
+      { q: "調色盤裡還「擠滿」了什麼東西燦爛的笑顏？", options: ["白雲", "太陽金光", "彩虹", "星星"], answer: "太陽金光" },
+      { q: "鹽工們用來收鹽的工具稱為什麼？", options: ["鹽耙", "鹽鏟", "鹽網", "鹽刷"], answer: "鹽耙" },
+      { q: "在作者的想像中，「長長的鹽耙」被形容成什麼神奇的工具？", options: ["魔法棒", "釣魚竿", "彩筆", "大湯匙"], answer: "彩筆" },
+      { q: "為什麼作者覺得鹽耙像彩筆？", options: ["因為鹽耙可以畫出彩虹", "因為鹽工用它在鹽田水裡攪動，像在調色", "因為鹽耙漆成了五顏六色", "因為它會在地上畫出線條"], answer: "因為鹽工用它在鹽田水裡攪動，像在調色" },
+      { q: "經過鹽工們一次又一次的耙鹽，最後堆成什麼顏色的鹽山？", options: ["透明", "金黃", "雪白", "淺藍"], answer: "雪白" },
+      { q: "作者看著一座又一座的鹽山，聯想到哪兩種建築物或物品？", options: ["金字塔和水晶教堂", "大樓和摩天輪", "燈塔和城堡", "高山和雪人"], answer: "金字塔和水晶教堂" },
+      { q: "詩中提到，迷你的鹽山像什麼棋子下在巨大的棋盤上？", options: ["跳棋", "象棋", "西洋棋", "五子棋"], answer: "西洋棋" },
+      { q: "鹽山被形容成「一幢又一幢」的什麼教堂？", options: ["石頭教堂", "玻璃教堂", "水晶教堂", "紅磚教堂"], answer: "水晶教堂" },
+      { q: "鹽田的水面倒映出太陽閃亮的光線，作者稱它為什麼？", options: ["光雕", "光束", "光波", "光影"], answer: "光雕" },
+      { q: "這些光雕從鹽田的「這一角」，一直連到哪裡？", options: ["天邊", "鹽田的那一角", "大海上", "村莊裡"], answer: "鹽田的那一角" },
+      { q: "看著水面倒映的彩霞，作者覺得從你輕輕踩住倒影的那雙腳，可以一直飛上哪裡？", options: ["遠方的山頂", "美麗的彩虹", "高高遠遠的雲霄", "閃亮的星星"], answer: "高高遠遠的雲霄" },
+      { q: "第七課〈井仔腳鹽田〉是一首什麼體裁的文章？", options: ["記敘文", "說明文", "童詩", "劇本"], answer: "童詩" }
+    ];
+
+    const radicalData = [
+      { char: '擠', rad: '手', bad: ['齊', '木', '口'] },
+      { char: '抹', rad: '手', bad: ['末', '木', '一'] },
+      { char: '攪', rad: '手', bad: ['覺', '木', '口'] },
+      { char: '耙', rad: '耒', bad: ['手', '巴', '木'] },
+      { char: '鹽', rad: '鹵', bad: ['皿', '水', '土'] },
+      { char: '爛', rad: '火', bad: ['蘭', '水', '門'] },
+      { char: '燦', rad: '火', bad: ['山', '夕', '米'] },
+      { char: '盤', rad: '皿', bad: ['舟', '水', '木'] },
+      { char: '幢', rad: '巾', bad: ['童', '木', '广'] },
+      { char: '塔', rad: '土', bad: ['木', '合', '艸'] },
+      { char: '棋', rad: '木', bad: ['其', '石', '八'] },
+      { char: '堂', rad: '土', bad: ['尚', '口', '木'] },
+      { char: '雕', rad: '隹', bad: ['周', '木', '口'] },
+      { char: '霞', rad: '雨', bad: ['叚', '水', '日'] },
+      { char: '霄', rad: '雨', bad: ['肖', '月', '水'] }
+    ];
+
+    const shuffle = (array) => {
+      const newArr = [...array];
+      for (let i = newArr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [newArr[i], newArr[j]] = [newArr[j], newArr[i]];
+      }
+      return newArr;
+    };
+
+    const generateGameQuestions = () => {
+      const selectedRadicals = shuffle(radicalData).slice(0, 5);
+      const radicalQuestions = selectedRadicals.map(item => ({
+        q: `生字挑戰：「${item.char}」的部首是什麼？`,
+        options: shuffle([item.rad + "部", ...item.bad.map(b => b + "部")]),
+        answer: item.rad + "部",
+        isRadical: true
+      }));
+      return [...lessonQuestions, ...radicalQuestions];
+    };
+
+    // 鹽田夕陽排位稱號
+    const getRankInfo = (score) => {
+      if (score === 20) return { title: "🌅 夕陽光雕大師", color: "text-orange-600", bg: "bg-orange-50 border-orange-300", desc: "太神啦！你完全捕捉到了鹽田最美的瞬間！" };
+      if (score >= 18) return { title: "⛪ 閃亮水晶教堂", color: "text-amber-500", bg: "bg-amber-50 border-amber-300", desc: "非常厲害！詩中的細節都難不倒你！" };
+      if (score >= 15) return { title: "♟️ 晶瑩西洋棋", color: "text-yellow-600", bg: "bg-yellow-50 border-yellow-300", desc: "表現很棒！鹽山的想像都有記住喔！" };
+      if (score >= 10) return { title: "🎨 神奇小彩筆", color: "text-rose-500", bg: "bg-rose-50 border-rose-300", desc: "繼續加油！多念幾次童詩會更熟練！" };
+      return { title: "🧂 迷路小鹽粒", color: "text-slate-400", bg: "bg-slate-50 border-slate-200", desc: "沒關係，我們再跟著鹽工去耙一次鹽吧！" };
+    };
+
+    function App() {
+      const [gameState, setGameState] = useState('home'); 
+      const [playerName, setPlayerName] = useState('');
+      const [questions, setQuestions] = useState([]);
+      const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+      const [score, setScore] = useState(0);
+      const [selectedAnswer, setSelectedAnswer] = useState(null);
+      const [soundEnabled, setSoundEnabled] = useState(true);
+
+      const handleStartGame = (e) => {
+        e.preventDefault();
+        if (!playerName.trim()) return;
+        sfx.playClick();
+        setQuestions(generateGameQuestions());
+        setCurrentQuestionIndex(0);
+        setScore(0);
+        setSelectedAnswer(null);
+        setGameState('playing');
+      };
+
+      const handleAnswerClick = (option) => {
+        if (selectedAnswer) return; 
+        setSelectedAnswer(option);
+        const isCorrect = option === questions[currentQuestionIndex].answer;
+        if (isCorrect) {
+          setScore(score + 1);
+          sfx.playCorrect();
+        } else {
+          sfx.playWrong();
+        }
+      };
+
+      const nextQuestion = () => {
+        sfx.playClick();
+        if (currentQuestionIndex < questions.length - 1) {
+          setCurrentQuestionIndex(currentQuestionIndex + 1);
+          setSelectedAnswer(null);
+        } else {
+          setGameState('end');
+          sfx.playVictory();
+        }
+      };
+
+      const toggleSound = () => {
+        sfx.enabled = !soundEnabled;
+        setSoundEnabled(!soundEnabled);
+        if (!soundEnabled) sfx.playClick();
+      };
+
+      const getButtonClass = (optionText) => {
+        const baseClass = "flex flex-col items-center justify-center p-4 md:p-6 min-h-[120px] text-2xl md:text-3xl rounded-2xl font-bold shadow-[0_6px_0_rgba(0,0,0,0.2)] transition-all duration-200 ";
+        
+        if (!selectedAnswer) {
+          return baseClass + "bg-orange-500 hover:bg-orange-400 text-white active:shadow-[0_0px_0_rgba(0,0,0,0.2)] active:translate-y-1";
+        }
+        const isCorrectOption = optionText === questions[currentQuestionIndex].answer;
+        const isSelectedOption = optionText === selectedAnswer;
+
+        if (isCorrectOption) {
+          return baseClass + "bg-green-500 text-white shadow-none translate-y-1 border-4 border-yellow-300 z-10 animate-bounce";
+        } else if (isSelectedOption && !isCorrectOption) {
+          return baseClass + "bg-red-500 text-white opacity-60 shadow-none translate-y-1";
+        } else {
+          return baseClass + "bg-gray-300 text-gray-500 opacity-50 shadow-none translate-y-1";
+        }
+      };
+
+      return (
+        <div className="flex flex-col font-sans selection:bg-orange-200">
+          {/* Header */}
+          <header className="bg-white/90 backdrop-blur-sm p-4 shadow-sm flex justify-between items-center text-orange-800 border-b-4 border-orange-200 sticky top-0 z-50">
+            <div className="text-xl md:text-2xl font-black tracking-widest flex items-center">
+              🎨 第七課：井仔腳鹽田
+            </div>
+            <div className="flex items-center space-x-4">
+              <button onClick={toggleSound} className="p-2 bg-orange-100 rounded-full text-orange-700 hover:bg-orange-200 transition-colors">
+                {soundEnabled ? <Icon name="Volume2" /> : <Icon name="VolumeX" />}
+              </button>
+              {gameState === 'playing' && (
+                <div className="flex space-x-4 text-lg font-bold">
+                  <div className="bg-orange-100 px-4 py-1 rounded-full text-orange-700 hidden md:block">
+                    進度: {currentQuestionIndex + 1} / {questions.length}
+                  </div>
+                  <div className="bg-yellow-100 px-4 py-1 rounded-full text-yellow-600 flex items-center">
+                    <Icon name="Star" className="w-5 h-5 mr-1" /> {score}
+                  </div>
+                </div>
+              )}
+            </div>
+          </header>
+
+          {/* Main Content */}
+          <main className="flex-1 w-full max-w-6xl mx-auto p-4 flex flex-col justify-center min-h-[calc(100vh-80px)]">
+            
+            {/* HOME SCREEN */}
+            {gameState === 'home' && (
+              <div className="bg-white/95 backdrop-blur-md rounded-3xl p-10 md:p-16 shadow-2xl text-center animate-zoom-in border-t-8 border-orange-500">
+                <h1 className="text-5xl md:text-7xl font-black text-orange-600 mb-6 drop-shadow-sm">
+                  鹽田詩歌挑戰賽
+                </h1>
+                <p className="text-xl md:text-2xl text-orange-500 mb-12 font-bold">
+                  目標：全對 20 題，奪下「夕陽光雕大師」稱號！
+                </p>
+                
+                <div className="flex flex-col md:flex-row justify-center items-center gap-6">
+                  <button 
+                    onClick={() => { sfx.playClick(); setGameState('login'); }}
+                    className="w-full md:w-auto flex justify-center items-center bg-orange-500 text-white text-3xl font-black py-6 px-12 rounded-2xl shadow-[0_8px_0_rgb(194,65,12)] hover:bg-orange-400 hover:translate-y-1 active:shadow-none active:translate-y-2 transition-all"
+                  >
+                    <Icon name="Users" className="mr-4" size={36} />
+                    點我開始測驗
+                  </button>
+                  
+                  <button 
+                    onClick={() => { sfx.playClick(); setGameState('ranks'); }}
+                    className="w-full md:w-auto flex justify-center items-center bg-yellow-500 text-white text-3xl font-black py-6 px-12 rounded-2xl shadow-[0_8px_0_rgb(202,138,4)] hover:bg-yellow-400 hover:translate-y-1 active:shadow-none active:translate-y-2 transition-all"
+                  >
+                    <Icon name="Crown" className="mr-4" size={36} />
+                    查看排位階級表
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* LOGIN SCREEN */}
+            {gameState === 'login' && (
+              <div className="bg-white/95 backdrop-blur-md rounded-3xl p-10 md:p-20 shadow-2xl max-w-2xl mx-auto w-full text-center animate-slide-up border-t-8 border-orange-500">
+                <h2 className="text-4xl font-black text-orange-800 mb-8">準備拿起彩筆！</h2>
+                <form onSubmit={handleStartGame} className="flex flex-col items-center">
+                  <label className="text-2xl font-bold text-gray-600 mb-4 block">請輸入你的座號或姓名：</label>
+                  <input 
+                    type="text" 
+                    maxLength={10}
+                    required
+                    value={playerName}
+                    onChange={(e) => setPlayerName(e.target.value)}
+                    placeholder="例如：3號 小明"
+                    className="w-full text-center text-3xl p-4 border-4 border-orange-200 rounded-xl mb-8 focus:outline-none focus:border-orange-500 transition-colors bg-orange-50 text-orange-900"
+                  />
+                  <button 
+                    type="submit"
+                    className="flex items-center bg-orange-500 text-white text-3xl font-bold py-4 px-12 rounded-full shadow-[0_6px_0_rgb(194,65,12)] hover:bg-orange-400 hover:translate-y-1 active:shadow-none active:translate-y-2 transition-all"
+                  >
+                    <Icon name="Play" className="mr-2" size={32} />
+                    出發！
+                  </button>
+                </form>
+                <button 
+                  onClick={() => { sfx.playClick(); setGameState('home'); }}
+                  className="mt-8 text-gray-500 hover:text-gray-700 font-bold underline"
+                >
+                  返回首頁
+                </button>
+              </div>
+            )}
+
+            {/* PLAYING SCREEN */}
+            {gameState === 'playing' && questions.length > 0 && (
+              <div className="flex flex-col h-full animate-fade-in duration-300">
+                <div className="w-full bg-orange-200/50 h-3 rounded-full mb-6 overflow-hidden">
+                  <div 
+                    className="bg-orange-500 h-full transition-all duration-500 ease-out"
+                    style={{ width: `${(currentQuestionIndex / questions.length) * 100}%` }}
+                  ></div>
+                </div>
+
+                <div className={`bg-white/95 backdrop-blur-sm rounded-3xl p-8 md:p-12 shadow-xl mb-6 text-center border-b-8 min-h-[180px] flex items-center justify-center relative overflow-hidden ${questions[currentQuestionIndex].isRadical ? 'border-amber-400 bg-amber-50' : 'border-orange-300'}`}>
+                  <h2 className="text-3xl md:text-5xl font-black text-gray-800 leading-tight z-10 relative">
+                    {questions[currentQuestionIndex].isRadical && <span className="block text-amber-600 text-xl md:text-2xl mb-2">✨ 生字魔王題 ✨</span>}
+                    {questions[currentQuestionIndex].q}
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 flex-1">
+                  {questions[currentQuestionIndex].options.map((option, index) => (
+                    <button
+                      key={index}
+                      onClick={() => handleAnswerClick(option)}
+                      className={getButtonClass(option)}
+                      disabled={selectedAnswer !== null}
+                    >
+                      <span className="drop-shadow-sm">{option}</span>
+                      {selectedAnswer && option === questions[currentQuestionIndex].answer && (
+                        <Icon name="CheckCircle2" className="absolute top-4 right-4 text-white opacity-90" size={40} />
+                      )}
+                      {selectedAnswer === option && option !== questions[currentQuestionIndex].answer && (
+                        <Icon name="XCircle" className="absolute top-4 right-4 text-white opacity-90" size={40} />
+                      )}
+                    </button>
+                  ))}
+                </div>
+
+                <div className={`mt-8 flex justify-center transition-opacity duration-300 ${selectedAnswer ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+                  <button
+                    onClick={nextQuestion}
+                    className="flex items-center bg-gray-800 text-white text-2xl font-bold py-4 px-10 rounded-2xl shadow-[0_6px_0_rgb(31,41,55)] hover:bg-gray-700 hover:translate-y-1 active:translate-y-2 active:shadow-none transition-all"
+                  >
+                    {currentQuestionIndex === questions.length - 1 ? '觀看我的排位' : '下一題'} 
+                    <Icon name="ArrowRight" className="ml-2" size={32} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* END SCREEN */}
+            {gameState === 'end' && (() => {
+              const finalScore = score + (selectedAnswer === questions[currentQuestionIndex].answer ? 1 : 0);
+              const rank = getRankInfo(finalScore);
+              
+              return (
+                <div className="bg-white/95 backdrop-blur-md rounded-3xl p-10 md:p-20 shadow-2xl text-center animate-slide-up border-t-8 border-yellow-400 relative overflow-hidden">
+                  <h2 className="text-3xl md:text-4xl font-bold text-gray-600 mb-2">測驗完成，{playerName}！</h2>
+                  <p className="text-xl text-gray-500 mb-8">你的得分：{finalScore} / 20</p>
+                  
+                  <div className={`p-8 rounded-3xl inline-block mb-10 border-4 ${rank.bg} transform hover:scale-105 transition-transform`}>
+                    <p className="text-2xl font-bold text-gray-600 mb-2">獲得排位稱號</p>
+                    <h1 className={`text-5xl md:text-7xl font-black ${rank.color} drop-shadow-md mb-6 whitespace-nowrap`}>
+                      {rank.title}
+                    </h1>
+                    <p className="text-2xl font-bold text-gray-700">{rank.desc}</p>
+                  </div>
+
+                  <div className="flex flex-col md:flex-row justify-center gap-6">
+                    <button 
+                      onClick={() => { sfx.playClick(); setGameState('home'); }}
+                      className="flex justify-center items-center bg-orange-500 text-white text-2xl font-bold py-4 px-8 rounded-full shadow-[0_6px_0_rgb(194,65,12)] hover:bg-orange-400 hover:translate-y-1 active:shadow-none active:translate-y-2 transition-all"
+                    >
+                      <Icon name="RotateCcw" className="mr-2" size={32} />
+                      回首頁再戰
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* RANKS EXPLANATION SCREEN */}
+            {gameState === 'ranks' && (
+              <div className="bg-white/95 backdrop-blur-md rounded-3xl p-6 md:p-12 shadow-2xl animate-fade-in h-full flex flex-col border-t-8 border-yellow-500">
+                <div className="text-center mb-8 relative">
+                  <h2 className="text-4xl md:text-6xl font-black text-orange-500 drop-shadow-md">
+                    🏆 鹽田排位階級表 🏆
+                  </h2>
+                  <button 
+                    onClick={() => { sfx.playClick(); setGameState('home'); }}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 bg-orange-100 p-3 rounded-full hover:bg-orange-200 text-orange-800"
+                    title="回首頁"
+                  >
+                    <Icon name="RotateCcw" size={28} />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto pr-2 space-y-4 max-w-3xl mx-auto w-full">
+                  {[
+                    { s: 20, t: "🌅 夕陽光雕大師", c: "text-orange-600 bg-orange-50 border-orange-300" },
+                    { s: "18-19", t: "⛪ 閃亮水晶教堂", c: "text-amber-500 bg-amber-50 border-amber-300" },
+                    { s: "15-17", t: "♟️ 晶瑩西洋棋", c: "text-yellow-600 bg-yellow-50 border-yellow-300" },
+                    { s: "10-14", t: "🎨 神奇小彩筆", c: "text-rose-500 bg-rose-50 border-rose-300" },
+                    { s: "9分以下", t: "🧂 迷路小鹽粒", c: "text-slate-400 bg-slate-50 border-slate-200" }
+                  ].map((rank, idx) => (
+                    <div key={idx} className={`flex items-center justify-between p-6 md:p-8 rounded-2xl border-4 ${rank.c}`}>
+                      <div className="text-3xl md:text-4xl font-black">{rank.t}</div>
+                      <div className="text-2xl md:text-4xl font-bold text-gray-700 bg-white/80 px-6 py-2 rounded-full shadow-sm">
+                        {rank.s} 分
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
